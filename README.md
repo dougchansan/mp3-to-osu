@@ -204,8 +204,9 @@ and the map is built from those:
 
 - **Per-instrument onsets.** Each audible stem gets its own onset list. Pitch
   changes count as onsets on melodic stems, so legato vocal and string lines
-  show up too. Stems below -35 dB (relative to the mix) are treated as absent,
-  and quiet stretches inside a stem are gated out as leakage.
+  show up too. Stems below -35 dB (relative to the mix) are treated as absent.
+  Inside a stem, stretches far below that stem's own level, or 30 dB under the
+  whole mix at that moment, are gated out as leakage.
 - **Lead timeline.** For each beat, the loudest audible melodic stem is the
   lead (vocals get a +3 dB edge). The LEAD onsets follow it, so the map rides
   the vocal, then the guitar solo, then the keys, instead of a pitch tracker on

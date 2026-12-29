@@ -64,6 +64,9 @@ ACTIVE_LEVEL_DB = -35.0
 # Inside an active stem, frames this far below the stem's own loud level are
 # treated as silence/leakage (no onsets there).
 LOCAL_GATE_DB = 30.0
+# ...and frames this far below the whole mix at that moment are inaudible:
+# leakage. Needed for quiet stems, whose own-level gate sits very low.
+MASK_GATE_DB = 30.0
 # To be the lead, a melodic stem must be within this of its own loud level.
 LEAD_GATE_DB = 20.0
 # Lead priority for vocals: a listener follows a singer over the backing.
@@ -297,11 +300,15 @@ def analyze_stems(stem_dir: str | os.PathLike, beat_times_ms: np.ndarray,
     onsets: dict[str, np.ndarray] = {}
     frame_db: dict[str, np.ndarray] = {}
     loud: dict[str, float] = {}            # each stem's own "playing loudly" level
+    # Inactive stems are near-silent, so the active stems' sum stands in for
+    # the mix.
+    mix_db = _frame_db(np.sum(list(ys.values()), axis=0), hop) if ys else np.zeros(0)
     for n, y in ys.items():
         fdb = _frame_db(y, hop)
         frame_db[n] = fdb
         loud[n] = float(np.percentile(fdb, 95))
-        gate = (fdb > loud[n] - LOCAL_GATE_DB).astype(float)
+        gate = ((fdb > loud[n] - LOCAL_GATE_DB)
+                & (fdb > mix_db[:fdb.size] - MASK_GATE_DB)).astype(float)
         onsets[n] = _stem_onsets(n, y, sr, hop, gate)
 
     # Lead = the melodic stem playing most strongly *relative to its own loud
