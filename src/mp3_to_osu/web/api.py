@@ -41,7 +41,8 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
              overrides: dict, difficulty: str, out_dir: str,
              lyrics: list[str] | None = None,
              lyrics_drive: bool = False,
-             tempo: dict | None = None) -> dict:
+             tempo: dict | None = None,
+             stems: str | None = None) -> dict:
     if not os.path.isfile(audio_path):
         raise FileNotFoundError(audio_path)
 
@@ -51,7 +52,13 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
     diff = dataclasses.replace(PRESETS[key], cs=style.cs, ar=style.ar,
                                od=style.od, hp=style.hp)
 
-    analysis = audio.analyze(audio_path)
+    # Optional DeFormer instrument stems ("m"/"s"): separated once per song on
+    # the GPU host and cached, then analysis is per-instrument.
+    stem_dir = None
+    if stems in ("m", "s"):
+        from .. import stems as stems_mod
+        stem_dir = str(stems_mod.separate(audio_path, model=stems))
+    analysis = audio.analyze(audio_path, stem_dir=stem_dir)
 
     # User-tapped tempo override: replace the detected beat grid with a clean
     # constant grid from their BPM + first-beat offset. Onsets/structure/
@@ -145,6 +152,9 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
         "band_onsets": {k: [int(round(x)) for x in v.tolist()]
                         for k, v in analysis.band_onsets.items()},
         "objects": objs,
+        # DeFormer stems (empty when not separated): per-instrument onsets for
+        # the ruler lanes, and which melodic stem leads in each span.
+        "stems": _stems_payload(analysis.stems),
         "breaks": [[round(a, 1), round(b, 1)] for a, b in timeline.breaks],
         "sections": [
             {"start": round(s.start_ms, 1), "end": round(s.end_ms, 1),
@@ -153,6 +163,19 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
             for s in analysis.structure.sections
         ],
         "lyrics": timed_lyrics,
+    }
+
+
+def _stems_payload(sa) -> dict:
+    if sa is None:
+        return {}
+    return {
+        "model": sa.model,
+        "levels_db": sa.levels_db,
+        "active": sa.active,
+        "onsets": {k: [int(round(x)) for x in v.tolist()]
+                   for k, v in sa.onsets.items()},
+        "lead": [[round(s, 1), round(e, 1), n] for s, e, n in sa.lead_segments],
     }
 
 

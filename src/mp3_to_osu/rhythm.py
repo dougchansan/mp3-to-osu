@@ -155,8 +155,27 @@ def build_timeline(a: AudioAnalysis, diff: Difficulty,
     # foregrounds the main tune, not just the drums/bass.
     BAND_W = {"SUB": 0.5, "BASS": 1.0, "LOWMID": 0.9,
               "MELODY": 1.0, "AIR": 0.4, "LEAD": 1.6}
-    tick_strength = np.zeros(n_ticks)
+    content = {"BASS", "LOWMID", "MELODY", "LEAD"}
     bo = getattr(a, "band_onsets", None) or {}
+    sa = getattr(a, "stems", None)
+    if sa is not None and getattr(sa, "onsets", None):
+        # DeFormer stems: vote per instrument instead of per frequency band
+        # (a band mixes kick with bass, vocals with guitar). Weak stems are
+        # trusted in proportion to their published separation score.
+        from .stems import MELODIC, reliability
+        role = {"drums": 1.0, "bass": 1.0, "vocals": 1.4,
+                "pitched_perc": 0.5, "sfx": 0.3}
+        bo = {"LEAD": bo.get("LEAD", np.zeros(0))}
+        for name, arr in sa.onsets.items():
+            key = f"stem:{name}"
+            bo[key] = arr
+            base = role.get(name, 1.1 if name in MELODIC else 0.6)
+            BAND_W[key] = base * (0.5 + 0.5 * reliability(name))
+            if name not in ("pitched_perc", "sfx"):
+                content.add(key)
+        BAND_W["LEAD"] = 1.0          # added on top of the lead stem's vote
+        content.discard("LEAD")       # same note as the lead stem's: no double accent
+    tick_strength = np.zeros(n_ticks)
     if any(v is not None and v.size for v in bo.values()):
         acc = np.zeros(n_ticks)
         ncontent = np.zeros(n_ticks)        # distinct rhythmic bands per tick
@@ -166,7 +185,7 @@ def build_timeline(a: AudioAnalysis, diff: Difficulty,
             w = BAND_W.get(name, 0.6)
             idx = _snap(np.asarray(arr, dtype=float))
             np.add.at(acc, idx, w)
-            if name in ("BASS", "LOWMID", "MELODY", "LEAD"):
+            if name in content:
                 hit = np.zeros(n_ticks)
                 hit[idx] = 1.0
                 ncontent += hit

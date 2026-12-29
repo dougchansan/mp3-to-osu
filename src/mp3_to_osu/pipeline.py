@@ -59,7 +59,17 @@ def generate(
     creator: str = "dougchansan",
     background: str | None = None,
     style=None,
+    stems: str | None = None,
+    stems_dir: str | None = None,
+    stems_host: str | None = None,
 ) -> Result:
+    """Analyse the audio and write a mapset .osz.
+
+    `stems` = "m" or "s" separates the song into instrument stems with Meta's
+    DeFormer-M/-S first (GPU host over SSH, cached per song); `stems_dir`
+    uses stems already separated. Either way the map is driven by
+    per-instrument onsets (see mp3_to_osu.stems).
+    """
     if url:
         from .fetch import fetch_audio
         audio_path = fetch_audio(url, out_dir)
@@ -70,7 +80,10 @@ def generate(
     artist = artist or g_artist
     title = title or g_title
 
-    analysis = audio.analyze(audio_path)
+    if stems and not stems_dir:
+        from .stems import separate
+        stems_dir = str(separate(audio_path, model=stems, host=stems_host))
+    analysis = audio.analyze(audio_path, stem_dir=stems_dir)
 
     if spread:
         order = ["easy", "normal", "hard", "insane", "expert"]

@@ -208,6 +208,7 @@ class Handler(BaseHTTPRequestHandler):
                 lyrics=body.get("lyrics") or None,
                 lyrics_drive=bool(body.get("lyrics_drive")),
                 tempo=body.get("tempo") or None,
+                stems=body.get("stems") or None,
             )
             self._json(200, res)
         except (FileNotFoundError, RuntimeError, KeyError) as e:

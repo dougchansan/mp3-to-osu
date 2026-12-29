@@ -31,7 +31,7 @@ function fit() {
   // + one lane per instrument zone. Size lanes to fit, capped so the
   // playfield stays usable.
   const headerH = Math.max(15, Math.round(H * 0.022));
-  const rows = ZONES.length + 6; // BEAT+OBJ+ONSET+LEAD+TAP+REPLAY+zones
+  const rows = extraLanes().length + 6; // BEAT+OBJ+ONSET+LEAD+TAP+REPLAY+zones/stems
   const capH = H * 0.42;
   let laneH = Math.max(12, Math.round(H * 0.027));
   let rulerH = headerH + rows * laneH + 4;
@@ -503,6 +503,32 @@ const ZONES = [
   { k: "MELODY", lo: 800, hi: 4000, c: "#5dff9b", ins: "lead / vox / gtr" },
   { k: "AIR", lo: 4000, hi: 16000, c: "#5db8ff", ins: "cymbals / hats" },
 ];
+// DeFormer stem lanes (replace the frequency-band zones when the map has
+// stems): one lane per audible stem, in DeFormer's slot order.
+const STEM_COLORS = {
+  drums: "#ff5d5d", bass: "#ff9d3a", vocals: "#ff8bd1", piano: "#ffd24a",
+  ac_guitar: "#c8e06a", e_guitar: "#5dff9b", wind: "#5de0ff",
+  pitched_perc: "#8f9bff", keys: "#b388ff", sitar: "#e0a35d",
+  sfx: "#7f86a0", strings: "#5db8ff",
+};
+const STEM_LABEL = { ac_guitar: "AC GTR", e_guitar: "E GTR",
+  pitched_perc: "P.PERC" };
+function stemLanes() {
+  const st = MAP && MAP.stems;
+  if (!st || !st.active || !st.active.length) return null;
+  return st.active.map((n) => ({
+    k: STEM_LABEL[n] || n.toUpperCase(), stem: n, c: STEM_COLORS[n] || "#ccc",
+  }));
+}
+function extraLanes() {
+  return stemLanes() || ZONES.map((z) => ({ k: z.k, c: z.c }));
+}
+function leadAt(t) {
+  const L = MAP && MAP.stems && MAP.stems.lead;
+  if (!L) return null;
+  for (const [s, e, n] of L) if (t >= s && t < e) return n;
+  return null;
+}
 const zoneState = ZONES.map(() => ({
   slow: 0, prev: 0, val: 0, peak: 0, flash: 0, last: -1e9, hits: [],
   vmin: null, vmax: null,            // per-band auto-range for the visual bar
@@ -772,7 +798,7 @@ function drawRuler(now) {
     { k: "LEAD", c: "#b388ff" },
     { k: "TAP", c: "#ff9d3a" },
     { k: "REPLAY", c: "#3ad6c0" },
-    ...ZONES.map((z) => ({ k: z.k, c: z.c })),
+    ...extraLanes(),
   ];
   const laneY = (i) => lanesTop + i * laneH;
   const onsets = MAP.onset_times || [];
@@ -830,8 +856,33 @@ function drawRuler(now) {
           if (x >= gut) ctx.fillRect(x - 1.5, cy - th / 2, 3, th);
         }
       }
+    } else if (lanes[i].stem) {
+      const so = MAP.stems.onsets[lanes[i].stem] || [];
+      for (let j = 0; j < so.length; j++) {
+        const t = so[j];
+        if (t < lo) continue;
+        if (t > hi) break;
+        const x = xt(t);
+        if (x >= gut) ctx.fillRect(x - 1.5, cy - th / 2, 3, th);
+      }
+      // mark the lane of the instrument leading right now
+      if (leadAt(now) === lanes[i].stem) {
+        ctx.fillRect(gut - 6, y + 2, 3, laneH - 4);
+      }
     } else {
       const zk = lanes[i].k;
+      if (zk === "LEAD" && MAP.stems && MAP.stems.lead) {
+        // tint the LEAD lane by which stem carries the tune
+        ctx.globalAlpha = 0.22;
+        for (const [s, e, n] of MAP.stems.lead) {
+          if (e < lo || s > hi) continue;
+          const x0 = Math.max(gut, xt(s)), x1 = Math.min(W, xt(e));
+          ctx.fillStyle = STEM_COLORS[n] || "#ccc";
+          if (x1 > x0) ctx.fillRect(x0, y + 1, x1 - x0, laneH - 2);
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = lanes[i].c;
+      }
       // Map lane -> its zoneState by NAME (robust to extra lanes like LEAD).
       const zsi = ZONES.findIndex((z) => z.k === zk);
       const st = zsi >= 0 ? zoneState[zsi] : null;
@@ -1266,7 +1317,10 @@ function overrides() {
   return o;
 }
 async function generate() {
-  const msg = $("#msg"); msg.className = ""; msg.textContent = "Generating…";
+  const msg = $("#msg"); msg.className = "";
+  msg.textContent = $("#stems").value
+    ? "Generating… (first run per song separates stems on the GPU host: a few minutes)"
+    : "Generating…";
   $("#gen").disabled = true;
   try {
     const r = await fetch("/api/generate", {
@@ -1280,6 +1334,7 @@ async function generate() {
           .map((s) => s.trim()).filter(Boolean),
         lyrics_drive: $("#lyricsDrive").checked,
         tempo: TEMPO_OVERRIDE || undefined,
+        stems: $("#stems").value || undefined,
       }),
     });
     const d = await r.json();
@@ -1358,6 +1413,7 @@ function isAudio(f) {
 }
 function loadMap(d) {
   MAP = d; KF = buildKeyframes(d.objects); rebuildHits(d.objects);
+  fit();                        // lane count depends on the map's stems
   rebuildMetro(d.beat_times);
   audio.src = "/audio?path=" + encodeURIComponent(d.audio_path);
   audio.load(); audio.currentTime = 0; nextHit = 0;

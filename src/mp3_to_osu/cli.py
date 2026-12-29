@@ -32,6 +32,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--style",
                    help="Path to a learned StyleProfile JSON (or a name in "
                         "./profiles) to map in that mapper's style.")
+    p.add_argument("--stems", choices=["m", "s"],
+                   help="Separate instruments with Meta's DeFormer (M or S "
+                        "model; NVIDIA GPU host over SSH, cached per song) "
+                        "and map from per-instrument onsets. Non-commercial "
+                        "license (CC BY-NC 4.0).")
+    p.add_argument("--stems-dir",
+                   help="Use stems already separated into this directory.")
+    p.add_argument("--stems-host",
+                   help="SSH host for --stems (default $MP3_TO_OSU_STEMS_HOST "
+                        "or vast-3090; 'local' to run here).")
     args = p.parse_args(argv)
 
     if not args.audio and not args.url:
@@ -62,6 +72,9 @@ def main(argv: list[str] | None = None) -> int:
             creator=args.creator,
             background=args.background,
             style=style,
+            stems=args.stems,
+            stems_dir=args.stems_dir,
+            stems_host=args.stems_host,
         )
     except (FileNotFoundError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)

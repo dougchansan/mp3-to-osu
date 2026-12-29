@@ -6,6 +6,7 @@ Everything downstream works in milliseconds and on a single mono channel.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import librosa
 import numpy as np
@@ -37,6 +38,9 @@ class AudioAnalysis:
     # Last genuinely musical moment (ms) - everything after is trailing
     # silence/padding; nothing should be mapped there.
     music_end_ms: float
+    # Optional DeFormer instrument stems (stems.StemAnalysis): per-stem
+    # onsets and the lead-instrument timeline. None when not separated.
+    stems: Any = None
 
 
 # Frequency bands, aligned with the studio's instrument zones.
@@ -203,10 +207,13 @@ def compute_melody_onsets(y: np.ndarray, sr: int) -> np.ndarray:
     return np.asarray(out)
 
 
-def analyze(path: str) -> AudioAnalysis:
+def analyze(path: str, stem_dir: str | None = None) -> AudioAnalysis:
     """Load `path` and extract the rhythmic skeleton of the track.
 
     Uses librosa's loader (soundfile/audioread backend) so mp3/ogg/wav all work.
+    `stem_dir`: a directory of DeFormer stems for this song (stems.separate).
+    With it, generation is driven by per-instrument onsets and LEAD follows
+    whichever melodic stem carries the tune.
     """
     y, sr = librosa.load(path, sr=SR, mono=True)
     duration_ms = len(y) / sr * 1000.0
@@ -300,6 +307,14 @@ def analyze(path: str) -> AudioAnalysis:
 
     band_onsets = compute_band_onsets(y, sr)
     melody_onsets = compute_melody_onsets(y, sr)
+    stem_info = None
+    if stem_dir:
+        from .stems import analyze_stems
+        stem_info = analyze_stems(stem_dir, beat_times_ms)
+        # The lead stem's own note starts beat a pitch tracker on the full
+        # mix, which locks onto whatever is loudest (often not the tune).
+        if stem_info.lead_onsets.size:
+            melody_onsets = stem_info.lead_onsets
     band_onsets["LEAD"] = melody_onsets        # carried to ruler/API too
 
     # Last real musical event: anything later is trailing silence/padding.
@@ -327,4 +342,5 @@ def analyze(path: str) -> AudioAnalysis:
         band_onsets=band_onsets,
         melody_onsets=melody_onsets,
         music_end_ms=music_end_ms,
+        stems=stem_info,
     )

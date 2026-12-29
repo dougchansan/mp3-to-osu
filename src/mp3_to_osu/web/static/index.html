@@ -146,6 +146,13 @@
           <option>expert</option>
         </select>
       </label>
+      <label title="Separate the song into 12 instrument stems with Meta's DeFormer (NVIDIA GPU host over SSH, cached per song; first run takes a few minutes). Ruler lanes then show each instrument, and the map follows real per-instrument onsets. Non-commercial license (CC BY-NC 4.0).">Instrument stems
+        <select id="stems">
+          <option value="" selected>off (frequency bands)</option>
+          <option value="m">DeFormer-M (best)</option>
+          <option value="s">DeFormer-S (faster)</option>
+        </select>
+      </label>
     </div>
 
     <div class="card">

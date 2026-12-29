@@ -193,6 +193,66 @@ the kick / bass / melody / cymbals each hit relative to the beat — no
 selector, all instruments at once. (These are frequency-range approximations —
 a spectrum can't truly isolate instruments without stem separation.)
 
+## Instrument stems (DeFormer, optional)
+
+Frequency bands guess at instruments: the 60-250 Hz band holds the kick *and*
+the bassline, and 800-4000 Hz holds vocals, guitar and keys together. With
+`--stems`, the song is first split into 12 real instrument stems by Meta's
+[DeFormer](https://github.com/facebookresearch/DeFormer) (drums, bass, vocals,
+piano, ac_guitar, e_guitar, wind, pitched_perc, keys, sitar, sfx, strings),
+and the map is built from those:
+
+- **Per-instrument onsets.** Each audible stem gets its own onset list. Pitch
+  changes count as onsets on melodic stems, so legato vocal and string lines
+  show up too. Stems below -35 dB (relative to the mix) are treated as absent,
+  and quiet stretches inside a stem are gated out as leakage.
+- **Lead timeline.** For each beat, the loudest audible melodic stem is the
+  lead (vocals get a +3 dB edge). The LEAD onsets follow it, so the map rides
+  the vocal, then the guitar solo, then the keys, instead of a pitch tracker on
+  the full mix.
+- **Trust by stem quality.** Stem votes are scaled by DeFormer's published
+  separation scores: drums, bass and vocals separate cleanly, while
+  pitched_perc and sfx are barely better than the mix and count for little.
+
+```bash
+mp3-to-osu song.mp3 --stems m --style Sotarks     # DeFormer-M (best)
+mp3-to-osu song.mp3 --stems s                     # DeFormer-S (~2.7x faster)
+python -m mp3_to_osu.stems song.mp3               # just separate + report
+```
+
+In the studio, pick **Instrument stems** before Generate. The ruler then shows
+one lane per audible instrument in place of the frequency zones. The LEAD lane
+is tinted by whichever instrument carries the tune, and a marker shows the
+current lead's lane.
+
+**GPU host.** DeFormer needs an NVIDIA GPU. By default the separation runs over
+SSH on host `vast-3090` (`MP3_TO_OSU_STEMS_HOST`, or `--stems-host`; `local`
+runs on this machine). Stems are cached by audio hash in
+`~/.cache/mp3-to-osu/stems/`, so each song is separated once. One-time host
+setup:
+
+```bash
+mkdir -p ~/deformer-osu && cd ~/deformer-osu
+git clone https://github.com/facebookresearch/DeFormer.git
+python3 -m venv venv && . venv/bin/activate
+pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+pip install soundfile numpy && pip install --no-deps -e DeFormer
+mkdir weights && cd weights
+curl -LO https://huggingface.co/facebook/DeFormer/resolve/main/deformer_m.pt
+curl -LO https://huggingface.co/facebook/DeFormer/resolve/main/deformer_s.pt
+```
+
+The host also needs `ffmpeg`. `scripts/deformer_separate.py` is copied over on
+each run. It runs DeFormer's decoder fusion layers in row groups, which is the
+same computation with a lower memory peak. On a 24 GB RTX 3090, Meta's
+unpatched code runs out of memory for both models. Grouped, M peaks at
+14.8 GB and S at 9.6 GB, with output bit-identical to the unpatched layers.
+A 97 s song takes about 270 s with M and 100 s with S.
+
+**License.** DeFormer's code and weights are **CC BY-NC 4.0: non-commercial
+use only**. They are not bundled. Stems are derived from your audio and stay in
+your local cache.
+
 ## Limitations & next steps
 
 - It approximates mapping *principles*, not a specific human's taste. Treat the
