@@ -315,6 +315,18 @@ def analyze(path: str, stem_dir: str | None = None) -> AudioAnalysis:
         # mix, which locks onto whatever is loudest (often not the tune).
         if stem_info.lead_onsets.size:
             melody_onsets = stem_info.lead_onsets
+        # One steady tempo through the drum hits, when the song holds one.
+        # Tracked beats are quantised to 11.6 ms frames and wander, which put
+        # the written BPM ~1 off (1.6 beats of drift over 97 s).
+        from .groove import fit_tempo
+        src = next((stem_info.hits[n] for n in ("drums", "bass")
+                    if n in stem_info.hits and stem_info.hits[n].t.size >= 24), None)
+        fit = fit_tempo(src, bpm, beat_times_ms) if src is not None else None
+        if fit:
+            bpm, offset_ms = fit
+            old = beat_times_ms
+            beat_times_ms = np.arange(offset_ms, duration_ms, 60000.0 / bpm)
+            beat_energy = np.interp(beat_times_ms, old, beat_energy)
     band_onsets["LEAD"] = melody_onsets        # carried to ruler/API too
 
     # Last real musical event: anything later is trailing silence/padding.

@@ -29,12 +29,12 @@ def _guess_meta(path: str) -> tuple[str, str]:
 def _build_one(analysis: audio.AudioAnalysis, diff: Difficulty,
                *, audio_filename: str, artist: str, title: str,
                creator: str, background: str | None,
-               style=None) -> tuple[str, int] | None:
+               style=None, main: str | None = None) -> tuple[str, int] | None:
     if style is not None:                 # difficulty knobs follow the profile
         import dataclasses
         diff = dataclasses.replace(diff, cs=style.cs, ar=style.ar,
                                    od=style.od, hp=style.hp)
-    timeline = build_timeline(analysis, diff, style=style)
+    timeline = build_timeline(analysis, diff, style=style, main=main)
     placed = patterns.place(timeline, diff.jump_scale, diff.stream_min,
                             SLIDER_MULTIPLIER, SV, style=style)
     if not placed:
@@ -62,13 +62,15 @@ def generate(
     stems: str | None = None,
     stems_dir: str | None = None,
     stems_host: str | None = None,
+    main: str | None = None,
 ) -> Result:
     """Analyse the audio and write a mapset .osz.
 
     `stems` = "m" or "s" separates the song into instrument stems with Meta's
     DeFormer-M/-S first (GPU host over SSH, cached per song); `stems_dir`
     uses stems already separated. Either way the map is driven by
-    per-instrument onsets (see mp3_to_osu.stems).
+    main rhythm (see mp3_to_osu.groove); `main` names the stem to follow
+    instead of picking one per section.
     """
     if url:
         from .fetch import fetch_audio
@@ -101,7 +103,7 @@ def generate(
         built = _build_one(
             analysis, d, audio_filename=os.path.basename(audio_path),
             artist=artist, title=title, creator=creator,
-            background=background, style=style,
+            background=background, style=style, main=main,
         )
         if built:
             diffs.append((d.name, built[0]))

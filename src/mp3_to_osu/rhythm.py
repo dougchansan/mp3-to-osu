@@ -71,8 +71,97 @@ class Timeline:
     offset_ms: float
 
 
+def main_rhythm_plan(a: AudioAnalysis, main: str | None = None):
+    """Per-section main instrument and feel (groove.SectionPlan), or []
+    when the song has no stems."""
+    from . import groove
+    sa, beats = getattr(a, "stems", None), a.beat_times_ms
+    if sa is None or not sa.hits or beats.size < 8 or \
+            not any(h.t.size for h in sa.hits.values()):
+        return []
+    edges = np.append(beats, 2 * beats[-1] - beats[-2])
+    loud = {}
+    for n, sh in sa.share.items():
+        k = np.clip((edges / sa.share_step_ms).astype(int), 0, sh.size)
+        loud[n] = np.array([sh[i:max(j, i + 1)].mean() if i < sh.size else 0.0
+                            for i, j in zip(k[:-1], k[1:])])
+    return groove.plan_sections(sa.hits, loud, beats, a.structure.sections, main)
+
+
+def _build_groove(a: AudioAnalysis, diff: Difficulty, style, plans) -> Timeline:
+    """Map the song's main rhythm (see groove.py) instead of a beat pulse."""
+    from . import groove
+    beat_len = 60000.0 / a.bpm
+    rule = groove.RULES.get(diff.name, groove.RULES["Hard"])
+    lock = float(getattr(style, "rhythm_lock", 0.0) or 0.0) if style else 0.0
+    if lock > 0:                       # knob: ask for louder notes only
+        rule = groove.Rule(rule.min_strength + 0.4 * min(1.0, lock), rule.min_gap, rule.fine)
+    picked = groove.select_notes(a.stems.hits, plans, a.beat_times_ms, rule, a.music_end_ms)
+    if not picked:
+        return Timeline([], [], beat_len, a.offset_ms)
+    ticks = np.array([k for k, _, _ in picked])
+    times = groove.to_ms(ticks / groove.TICKS, a.beat_times_ms)
+    notes: list[Note] = []
+    metric: list[int] = []
+    for k, t, (_, s, _p) in zip(ticks, times, picked):
+        sec = a.structure.section_at(float(t))
+        metric.append(int(k // groove.TICKS) % 4 if k % groove.TICKS == 0 else -1)
+        notes.append(Note(time_ms=float(t), kind=CIRCLE, strength=float(s),
+                          section=sec.kind, seg_intensity=sec.intensity))
+    _tail_sliders(notes, metric, ticks / groove.TICKS, beat_len, style)
+    if style is not None:
+        _cadence_combos(notes, style)
+    else:
+        _assign_combos(notes, metric, diff)
+    _assign_hitsounds(notes)
+    breaks = _find_breaks(notes, beat_len)
+    _maybe_intro_spinner(notes, beat_len)
+    return Timeline(notes, breaks, beat_len, a.offset_ms)
+
+
+def _tail_sliders(notes: list[Note], metric: list[int], pos: np.ndarray,
+                  beat_len: float, style) -> None:
+    """Sliders that keep the rhythm: head on one note, end on the next, so
+    the absorbed note is still felt. Long gaps get a held slider."""
+    import random
+    rng = random.Random(1337)
+    ratio = float(style.slider_ratio) if style is not None else 0.35
+    cw = (style.curve_weights if style is not None else None) or {"B": 1.0}
+    kinds, wts = list(cw), [max(0.0, v) for v in cw.values()]
+    if not sum(wts):
+        kinds, wts = ["B"], [1.0]
+    out: list[Note] = []
+    met: list[int] = []
+    i = sliders = 0
+    while i < len(notes):
+        n, dur, step = notes[i], 0.0, 1
+        if i + 1 < len(notes):
+            gap = pos[i + 1] - pos[i]
+            after = pos[i + 2] - pos[i + 1] if i + 2 < len(notes) else 9.0
+            behind = sliders < ratio * (len(out) + 1)
+            if gap >= 1.5 - 1e-6 and behind:
+                dur = min(2.0, np.floor((gap - 0.5) * 2 + 1e-6) / 2)
+            elif (behind and 1 / 3 - 1e-6 <= gap and after >= 0.5 - 1e-6
+                    and notes[i + 1].strength <= n.strength + 0.1
+                    and metric[i + 1] != 0 and rng.random() < 0.8):
+                dur, step = gap, 2
+        if dur > 0:
+            n.kind, n.duration_ms = SLIDER, float(dur * beat_len)
+            n.curve = rng.choices(kinds, weights=wts)[0]
+            sliders += 1
+        out.append(n)
+        met.append(metric[i])
+        i += step
+    notes[:], metric[:] = out, met
+
+
 def build_timeline(a: AudioAnalysis, diff: Difficulty,
-                   style=None) -> Timeline:
+                   style=None, main: str | None = None) -> Timeline:
+    plans = main_rhythm_plan(a, main)
+    if plans:
+        t = _build_groove(a, diff, style, plans)
+        if len(t.notes) >= 8:
+            return t
     beat_len = 60000.0 / a.bpm    # corrected tempo (median of real beats)
 
     # Fine grid built by INTERPOLATING the real librosa-tracked beats: each
@@ -369,6 +458,12 @@ def _apply_style(notes: list[Note], metric: list[int], beat_len: float,
 
     # Combos: metric no longer aligns after the merge, so drive purely by
     # cadence + strong accents.
+    _cadence_combos(notes, style)
+    _assign_hitsounds(notes)            # re-tag after kinds/runs changed
+
+
+def _cadence_combos(notes: list[Note], style) -> None:
+    """New combo every ~objects_per_combo notes and on strong accents."""
     per = max(2, int(round(style.objects_per_combo)))
     since = 0
     for idx, nn in enumerate(notes):
@@ -379,8 +474,6 @@ def _apply_style(notes: list[Note], metric: list[int], beat_len: float,
         nn.new_combo = (idx == 0) or (since >= per) \
             or (nn.strength > 0.9 and since >= 2)
         since = 0 if nn.new_combo else since + 1
-
-    _assign_hitsounds(notes)            # re-tag after kinds/runs changed
 
 
 def _slider_hold(gap_ms: float, beat_len: float, style) -> float:

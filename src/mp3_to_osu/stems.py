@@ -219,6 +219,10 @@ class StemAnalysis:
     lead_segments: list[tuple[float, float, str]] = field(default_factory=list)
     lead_onsets: np.ndarray = field(default_factory=lambda: np.zeros(0))
     stem_dir: str = ""
+    hits: dict = field(default_factory=dict)      # stem -> groove.Hits
+    # stem -> audible share of the mix (0..1) in fixed time steps
+    share: dict[str, np.ndarray] = field(default_factory=dict)
+    share_step_ms: float = 0.0
 
 
 def load_stems(stem_dir: str | os.PathLike, sr: int, names=None) -> dict[str, np.ndarray]:
@@ -291,6 +295,8 @@ def analyze_stems(stem_dir: str | os.PathLike, beat_times_ms: np.ndarray,
     """Per-stem onsets and the lead-instrument timeline for one separated song."""
     import librosa
 
+    from .groove import note_hits
+
     d = Path(stem_dir)
     info = json.loads((d / "stems.json").read_text())
     levels = {k: float(v) for k, v in info["levels_db"].items()}
@@ -299,6 +305,8 @@ def analyze_stems(stem_dir: str | os.PathLike, beat_times_ms: np.ndarray,
     hop = 256
     onsets: dict[str, np.ndarray] = {}
     frame_db: dict[str, np.ndarray] = {}
+    hits: dict = {}
+    share: dict[str, np.ndarray] = {}
     loud: dict[str, float] = {}            # each stem's own "playing loudly" level
     # Inactive stems are near-silent, so the active stems' sum stands in for
     # the mix.
@@ -310,6 +318,8 @@ def analyze_stems(stem_dir: str | os.PathLike, beat_times_ms: np.ndarray,
         gate = ((fdb > loud[n] - LOCAL_GATE_DB)
                 & (fdb > mix_db[:fdb.size] - MASK_GATE_DB)).astype(float)
         onsets[n] = _stem_onsets(n, y, sr, hop, gate)
+        hits[n] = note_hits(y, sr, gate, hop)
+        share[n] = gate * np.minimum(1.0, 10.0 ** ((fdb - mix_db[:fdb.size]) / 20.0))
 
     # Lead = the melodic stem playing most strongly *relative to its own loud
     # level* in each beat span, with an edge for vocals. Absolute loudness is
@@ -354,7 +364,8 @@ def analyze_stems(stem_dir: str | os.PathLike, beat_times_ms: np.ndarray,
     lead_onsets = np.sort(np.concatenate(lead_on)) if lead_on else np.zeros(0)
     return StemAnalysis(model=str(info.get("model", "")), levels_db=levels, active=active,
                         onsets=onsets, lead_per_beat=lead, lead_segments=segments,
-                        lead_onsets=lead_onsets, stem_dir=str(d))
+                        lead_onsets=lead_onsets, stem_dir=str(d), hits=hits,
+                        share=share, share_step_ms=hop / sr * 1000.0)
 
 
 def _smooth_lead(lead: list, min_run: int) -> list:

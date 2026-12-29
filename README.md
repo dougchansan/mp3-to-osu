@@ -207,24 +207,26 @@ and the map is built from those:
   show up too. Stems below -35 dB (relative to the mix) are treated as absent.
   Inside a stem, stretches far below that stem's own level, or 30 dB under the
   whole mix at that moment, are gated out as leakage.
-- **Lead timeline.** For each beat, the loudest audible melodic stem is the
-  lead (vocals get a +3 dB edge). The LEAD onsets follow it, so the map rides
-  the vocal, then the guitar solo, then the keys, instead of a pitch tracker on
-  the full mix.
-- **Trust by stem quality.** Stem votes are scaled by DeFormer's published
-  separation scores: drums, bass and vocals separate cleanly, while
-  pitched_perc and sfx are barely better than the mix and count for little.
+- **Main rhythm.** In each section the map follows the instrument with the
+  clearest repeating pattern: its louder notes become objects, drums add accents
+  and fill holes, and a beat with nothing on it stays empty. Override the choice
+  with `--main-rhythm keys` (or **Main rhythm** in the studio).
+- **Straight or triplet.** Each section's off-beat notes decide whether they
+  snap to quarters or to thirds/sixths of a beat.
+- **Steady tempo.** When the drums hold one tempo, the beat grid is fitted
+  through all of their hits. Songs that change tempo keep the tracked beats.
 
 ```bash
 mp3-to-osu song.mp3 --stems m --style Sotarks     # DeFormer-M (best)
 mp3-to-osu song.mp3 --stems s                     # DeFormer-S (~2.7x faster)
+mp3-to-osu song.mp3 --stems m --main-rhythm keys  # follow one instrument
 python -m mp3_to_osu.stems song.mp3               # just separate + report
 ```
 
 In the studio, pick **Instrument stems** before Generate. The ruler then shows
-one lane per audible instrument in place of the frequency zones. The LEAD lane
-is tinted by whichever instrument carries the tune, and a marker shows the
-current lead's lane.
+one lane per audible instrument in place of the frequency zones. The MAIN lane
+shows the notes being followed, tinted by instrument, and a marker shows the
+current main instrument's lane.
 
 **GPU host.** DeFormer needs an NVIDIA GPU. By default the separation runs over
 SSH on host `vast-3090` (`MP3_TO_OSU_STEMS_HOST`, or `--stems-host`; `local`

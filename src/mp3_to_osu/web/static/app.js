@@ -524,7 +524,9 @@ function extraLanes() {
   return stemLanes() || ZONES.map((z) => ({ k: z.k, c: z.c }));
 }
 function leadAt(t) {
-  const L = MAP && MAP.stems && MAP.stems.lead;
+  // the section's main-rhythm instrument, else the melodic lead
+  const st = MAP && MAP.stems;
+  const L = st && (st.main && st.main.length ? st.main : st.lead);
   if (!L) return null;
   for (const [s, e, n] of L) if (t >= s && t < e) return n;
   return null;
@@ -795,7 +797,9 @@ function drawRuler(now) {
     { k: "BEAT", c: "#5db8ff" },
     { k: "OBJ", c: "#ff8bd1" },
     { k: "ONSET", c: "#9aa0b4" },
-    { k: "LEAD", c: "#b388ff" },
+    { k: "LEAD", c: "#b388ff",
+      label: MAP.stems && MAP.stems.main && MAP.stems.main.length
+        ? "MAIN" : "LEAD" },
     { k: "TAP", c: "#ff9d3a" },
     { k: "REPLAY", c: "#3ad6c0" },
     ...extraLanes(),
@@ -813,7 +817,7 @@ function drawRuler(now) {
     ctx.strokeStyle = "#23252f"; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(gut, y); ctx.lineTo(W, y); ctx.stroke();
     ctx.fillStyle = lanes[i].c; ctx.font = "bold 10px Segoe UI";
-    ctx.fillText(lanes[i].k, 6, cy);
+    ctx.fillText(lanes[i].label || lanes[i].k, 6, cy);
     const th = Math.max(5, laneH * 0.62);
     ctx.fillStyle = lanes[i].c;
 
@@ -871,10 +875,11 @@ function drawRuler(now) {
       }
     } else {
       const zk = lanes[i].k;
+      const isMain = lanes[i].label === "MAIN";
       if (zk === "LEAD" && MAP.stems && MAP.stems.lead) {
-        // tint the LEAD lane by which stem carries the tune
+        // tint by the instrument the map follows (or the melodic lead)
         ctx.globalAlpha = 0.22;
-        for (const [s, e, n] of MAP.stems.lead) {
+        for (const [s, e, n] of (isMain ? MAP.stems.main : MAP.stems.lead)) {
           if (e < lo || s > hi) continue;
           const x0 = Math.max(gut, xt(s)), x1 = Math.min(W, xt(e));
           ctx.fillStyle = STEM_COLORS[n] || "#ccc";
@@ -888,7 +893,8 @@ function drawRuler(now) {
       const st = zsi >= 0 ? zoneState[zsi] : null;
       // Offline onsets (accurate; LEAD = predominant melody); fall back to
       // the live analyser hits only if the server didn't provide them.
-      const bo = MAP.band_onsets && MAP.band_onsets[zk];
+      const bo = isMain ? MAP.stems.main_hits
+        : MAP.band_onsets && MAP.band_onsets[zk];
       if (bo && bo.length) {
         for (let j = 0; j < bo.length; j++) {
           const t = bo[j];
@@ -1335,6 +1341,7 @@ async function generate() {
         lyrics_drive: $("#lyricsDrive").checked,
         tempo: TEMPO_OVERRIDE || undefined,
         stems: $("#stems").value || undefined,
+        main: $("#mainStem").value || undefined,
       }),
     });
     const d = await r.json();

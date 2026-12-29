@@ -39,6 +39,13 @@ def main(argv: list[str] | None = None) -> int:
                         "license (CC BY-NC 4.0).")
     p.add_argument("--stems-dir",
                    help="Use stems already separated into this directory.")
+    p.add_argument("--main-rhythm", metavar="STEM",
+                   choices=["vocals", "keys", "piano", "e_guitar",
+                            "ac_guitar", "bass", "strings", "wind", "sitar",
+                            "drums"],
+                   help="With stems: follow this instrument's rhythm wherever "
+                        "it plays (default: the clearest repeating part of "
+                        "each section).")
     p.add_argument("--stems-host",
                    help="SSH host for --stems (default $MP3_TO_OSU_STEMS_HOST "
                         "or vast-3090; 'local' to run here).")
@@ -75,6 +82,7 @@ def main(argv: list[str] | None = None) -> int:
             stems=args.stems,
             stems_dir=args.stems_dir,
             stems_host=args.stems_host,
+            main=args.main_rhythm,
         )
     except (FileNotFoundError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)

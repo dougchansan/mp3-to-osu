@@ -8,7 +8,7 @@ import os
 
 from .. import audio, osu_format, package, patterns
 from ..osu_format import SLIDER_MULTIPLIER, SV
-from ..rhythm import PRESETS, SLIDER, SPINNER, build_timeline
+from ..rhythm import PRESETS, SLIDER, SPINNER, build_timeline, main_rhythm_plan
 from ..style import StyleParams
 
 
@@ -42,7 +42,8 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
              lyrics: list[str] | None = None,
              lyrics_drive: bool = False,
              tempo: dict | None = None,
-             stems: str | None = None) -> dict:
+             stems: str | None = None,
+             main: str | None = None) -> dict:
     if not os.path.isfile(audio_path):
         raise FileNotFoundError(audio_path)
 
@@ -82,7 +83,7 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
         analysis.bpm = round(bpm, 3)
         analysis.offset_ms = off
 
-    timeline = build_timeline(analysis, diff, style=style)
+    timeline = build_timeline(analysis, diff, style=style, main=main)
 
     timed_lyrics: list[dict] = []
     if lyrics:
@@ -154,7 +155,8 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
         "objects": objs,
         # DeFormer stems (empty when not separated): per-instrument onsets for
         # the ruler lanes, and which melodic stem leads in each span.
-        "stems": _stems_payload(analysis.stems),
+        "stems": _stems_payload(analysis.stems,
+                                main_rhythm_plan(analysis, main)),
         "breaks": [[round(a, 1), round(b, 1)] for a, b in timeline.breaks],
         "sections": [
             {"start": round(s.start_ms, 1), "end": round(s.end_ms, 1),
@@ -166,15 +168,22 @@ def generate(audio_path: str, *, profiles_dir: str, profile: str | None,
     }
 
 
-def _stems_payload(sa) -> dict:
+def _stems_payload(sa, plans=()) -> dict:
     if sa is None:
         return {}
+    # The attacks the mapper works from (ghost notes left out).
+    hits = {n: h.t[h.s >= 0.25] for n, h in sa.hits.items()}
     return {
         "model": sa.model,
         "levels_db": sa.levels_db,
         "active": sa.active,
         "onsets": {k: [int(round(x)) for x in v.tolist()]
-                   for k, v in sa.onsets.items()},
+                   for k, v in hits.items()},
+        # Main rhythm per section: [start, end, stem, feel], and its notes.
+        "main": [[round(p.start_ms, 1), round(p.end_ms, 1), p.main, p.feel]
+                 for p in plans],
+        "main_hits": [int(round(t)) for p in plans for t in hits[p.main]
+                      if p.start_ms <= t < p.end_ms],
         "lead": [[round(s, 1), round(e, 1), n] for s, e, n in sa.lead_segments],
     }
 
